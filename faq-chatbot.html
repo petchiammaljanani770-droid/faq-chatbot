@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FAQ Chatbot</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Arial, sans-serif; }
+  body {
+    min-height: 100vh; background: linear-gradient(135deg, #7c3aed, #06b6d4);
+    display: flex; align-items: center; justify-content: center; padding: 12px;
+  }
+  .chat {
+    width: 100%; max-width: 480px; height: 92vh; max-height: 700px;
+    background: #fff; border-radius: 16px; overflow: hidden;
+    display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,.25);
+  }
+  .header { background: #4f46e5; color: #fff; padding: 14px 16px; }
+  .header h1 { font-size: 18px; }
+  .header p { font-size: 12px; opacity: .85; margin-top: 2px; }
+  #messages { flex: 1; overflow-y: auto; padding: 14px; background: #f5f3ff; }
+  .msg { max-width: 82%; padding: 10px 14px; margin-bottom: 10px; border-radius: 14px;
+         font-size: 15px; line-height: 1.4; word-wrap: break-word; }
+  .bot { background: #fff; color: #1f2937; border-bottom-left-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .user { background: #4f46e5; color: #fff; margin-left: auto; border-bottom-right-radius: 4px; }
+  .match { display: block; font-size: 11px; color: #6b7280; margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; background: #f5f3ff; border-top: 1px solid #e5e7eb; }
+  .chip { background: #ede9fe; color: #4338ca; border: none; border-radius: 16px;
+          padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  .chip:hover { background: #c7d2fe; }
+  .input-row { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e5e7eb; }
+  #input { flex: 1; padding: 11px 14px; border: 1px solid #c7d2fe; border-radius: 22px; font-size: 15px; }
+  #input:focus { outline: 2px solid #6366f1; }
+  #send { background: #4f46e5; color: #fff; border: none; border-radius: 22px; padding: 0 18px; font-size: 15px; cursor: pointer; }
+  #send:hover { background: #4338ca; }
+  .typing { font-style: italic; color: #6b7280; }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="header">
+    <h1>🤖 Internship FAQ Chatbot</h1>
+    <p>Ask me anything about the internship</p>
+  </div>
+  <div id="messages"></div>
+  <div class="chips" id="chips"></div>
+  <div class="input-row">
+    <input id="input" type="text" placeholder="Type your question..." autocomplete="off">
+    <button id="send">Send</button>
+  </div>
+</div>
+
+<script>
+/* ---------- 1. Collect FAQs ---------- */
+const faqs = [
+  { q: "How can I get the internship certificate?", a: "You must complete a minimum of two or three tasks and submit them through the submission form. Submitting only one task is considered incomplete." },
+  { q: "How many tasks do I need to complete?", a: "Complete any 2 or 3 of the given tasks. Completing only one task will not make you eligible for the certificate." },
+  { q: "How do I submit my tasks?", a: "A submission form is shared in your WhatsApp group. Submit your completed tasks only through that form and follow the instructions carefully." },
+  { q: "What is the duration of the internship?", a: "The internship duration is mentioned in your offer letter and in the WhatsApp group. Please check there for exact dates." },
+  { q: "Is the internship paid?", a: "This is an unpaid, learning-focused internship. You gain skills, projects and a completion certificate." },
+  { q: "Can I use any programming language?", a: "Yes. You can use any language or tools suitable for the task, such as Python, JavaScript, HTML, CSS." },
+  { q: "Do I need to host my project online?", a: "Hosting is recommended. You can publish your project on GitHub Pages and share the live link along with the GitHub repository link." },
+  { q: "What if I miss the submission deadline?", a: "Late submissions may not be accepted. Contact the coordinators through the WhatsApp group immediately if you have a genuine issue." },
+  { q: "How can I contact the support team?", a: "Use the contact details given in the task document or ask your question in the WhatsApp group." },
+  { q: "Can I work in a team?", a: "Tasks should be completed individually, and each participant must submit their own work." },
+  { q: "Which API can I use for the translation tool?", a: "You can use Google Translate API, Microsoft Translator or free options like MyMemory or LibreTranslate." },
+  { q: "Will I get a letter of recommendation?", a: "Top performers may receive recommendations. Do quality work and showcase your projects on GitHub and LinkedIn." }
+];
+
+/* ---------- 2. Preprocess text (tokenize, clean, stopwords, stemming) ---------- */
+const stopwords = new Set(("a an the is are was were be been am i me my we our you your it its of to in on at for with and or but if as by from this that these those do does did can could will would should may might have has had how what when where which who whom why any there about into than then so not no yes").split(" "));
+
+function stem(w) {
+  return w.replace(/(ing|edly|ed|ly|es|s)$/, "");
+}
+function preprocess(text) {
+  return text.toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")        // clean punctuation
+    .split(/\s+/)                         // tokenize
+    .filter(w => w && !stopwords.has(w))  // remove stopwords
+    .map(stem)                            // simple stemming
+    .filter(w => w.length > 1);
+}
+
+/* ---------- 3. TF-IDF + Cosine similarity ---------- */
+const docs = faqs.map(f => preprocess(f.q + " " + f.a));
+const vocab = [...new Set(docs.flat())];
+const idf = {};
+vocab.forEach(t => {
+  const df = docs.filter(d => d.includes(t)).length;
+  idf[t] = Math.log((docs.length + 1) / (df + 1)) + 1;
+});
+function vectorize(tokens) {
+  const v = {};
+  tokens.forEach(t => { if (idf[t]) v[t] = (v[t] || 0) + 1; });
+  for (const t in v) v[t] = (v[t] / tokens.length) * idf[t];
+  return v;
+}
+function cosine(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (const t in a) { na += a[t] * a[t]; if (b[t]) dot += a[t] * b[t]; }
+  for (const t in b) nb += b[t] * b[t];
+  return (na && nb) ? dot / (Math.sqrt(na) * Math.sqrt(nb)) : 0;
+}
+const faqVectors = docs.map(vectorize);
+
+function findBestMatch(question) {
+  const qv = vectorize(preprocess(question));
+  let best = -1, bestScore = 0;
+  faqVectors.forEach((fv, i) => {
+    const s = cosine(qv, fv);
+    if (s > bestScore) { bestScore = s; best = i; }
+  });
+  return { index: best, score: bestScore };
+}
+
+/* ---------- 4. Chat UI ---------- */
+const messages = document.getElementById("messages");
+const input = document.getElementById("input");
+
+function addMessage(text, who, extra) {
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  if (extra) {
+    const s = document.createElement("span");
+    s.className = "match"; s.textContent = extra;
+    div.appendChild(s);
+  }
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+  return div;
+}
+
+function ask(question) {
+  question = question.trim();
+  if (!question) return;
+  addMessage(question, "user");
+  input.value = "";
+  const typing = addMessage("Typing...", "bot typing");
+  setTimeout(() => {
+    typing.remove();
+    const { index, score } = findBestMatch(question);
+    if (index >= 0 && score > 0.12) {
+      addMessage(faqs[index].a, "bot",
+        "Matched: \"" + faqs[index].q + "\" (" + Math.round(score * 100) + "% match)");
+    } else {
+      addMessage("Sorry, I couldn't find an answer to that. Try rephrasing, or pick one of the suggested questions below.", "bot");
+    }
+  }, 500);
+}
+
+document.getElementById("send").addEventListener("click", () => ask(input.value));
+input.addEventListener("keydown", e => { if (e.key === "Enter") ask(input.value); });
+
+// Suggested question chips
+const chips = document.getElementById("chips");
+[0, 1, 2, 6].forEach(i => {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = faqs[i].q;
+  b.addEventListener("click", () => ask(faqs[i].q));
+  chips.appendChild(b);
+});
+
+addMessage("Hi! 👋 I'm the Internship FAQ bot. Ask me about certificates, tasks, submission and more.", "bot");
+</script>
+</body>
+</html>
